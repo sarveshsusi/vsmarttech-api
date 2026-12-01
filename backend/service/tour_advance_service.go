@@ -568,69 +568,6 @@ func (s *TourAdvanceService) Reject(actor uuid.UUID, role models.Role, id uuid.U
 	return view, nil
 }
 
-func (s *TourAdvanceService) Delete(actor uuid.UUID, role models.Role, id uuid.UUID) error {
-	if role != models.RoleSupport {
-		return ErrTourForbidden
-	}
-	row, err := s.load(id)
-	if err != nil {
-		return err
-	}
-	if row.Engineer == nil || row.Engineer.UserID != actor {
-		return ErrTourNotFound
-	}
-
-	return s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where(
-			"type IN ? AND CAST(metadata AS TEXT) LIKE ?",
-			[]models.NotificationType{
-				models.NotificationTypeTourAdvanceSubmitted,
-				models.NotificationTypeTourAdvanceApproved,
-				models.NotificationTypeTourAdvanceRejected,
-				models.NotificationTypeTourAdvanceBillSubmitted,
-				models.NotificationTypeTourAdvanceProcessed,
-				models.NotificationTypeTourAdditionalSubmitted,
-				models.NotificationTypeTourAdditionalApproved,
-				models.NotificationTypeTourAdditionalRejected,
-				models.NotificationTypeTourAdvanceDisbursed,
-				models.NotificationTypeTourExpenseClarification,
-				models.NotificationTypeTourExpenseRejected,
-				models.NotificationTypeTourAdvanceReady,
-				models.NotificationTypeTourAdvanceBlocked,
-			},
-			"%"+id.String()+"%",
-		).Delete(&models.Notification{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("tour_advance_request_id = ?", id).Delete(&models.TourAdvanceEvent{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("tour_advance_request_id = ?", id).Delete(&models.TourAdvanceFlag{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("tour_advance_request_id = ?", id).Delete(&models.TourAdvanceExpense{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("tour_advance_request_id = ?", id).Delete(&models.TourAdvanceDisbursement{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("originating_tour_id = ? OR consuming_tour_id = ?", id, id).Delete(&models.TourAdvanceLedgerEntry{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("tour_advance_request_id = ?", id).Delete(&models.TourAdvanceAdditional{}).Error; err != nil {
-			return err
-		}
-		res := tx.Where("id = ?", id).Delete(&models.TourAdvanceRequest{})
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected == 0 {
-			return ErrTourNotFound
-		}
-		return nil
-	})
-}
-
 func (s *TourAdvanceService) Process(actor uuid.UUID, role models.Role, id uuid.UUID) (*TourAdvanceView, error) {
 	if role != models.RoleAdmin {
 		return nil, ErrTourForbidden

@@ -395,82 +395,6 @@ func TestTourAdvanceRejectAndTicketFilter(t *testing.T) {
 	}
 }
 
-func TestTourAdvanceDeleteRemovesRequestEventsAndNotifications(t *testing.T) {
-	db := openTourDB(t)
-	fx := seedTour(t, db)
-	svc := NewTourAdvanceService(db, nil)
-
-	created, err := svc.Create(fx.engineer.ID, models.RoleSupport, installInput(fx.siteA.ID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := created.ID
-	noteID := uuid.New()
-	if err := db.Exec(
-		`INSERT INTO notifications (id, user_id, type, title, message, metadata, is_read, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-		noteID.String(), fx.superAdmin.ID.String(),
-		string(models.NotificationTypeTourAdvanceSubmitted),
-		"New tour advance", "TR submitted",
-		`{"tour_advance_id":"`+id.String()+`","request_number":"`+created.RequestNumber+`"}`,
-	).Error; err != nil {
-		t.Fatal(err)
-	}
-
-	if err := svc.Delete(fx.otherEngineer.ID, models.RoleSupport, id); !errors.Is(err, ErrTourNotFound) {
-		t.Fatalf("other engineer: %v", err)
-	}
-	if err := svc.Delete(fx.admin.ID, models.RoleAdmin, id); !errors.Is(err, ErrTourForbidden) {
-		t.Fatalf("admin: %v", err)
-	}
-	if err := svc.Delete(fx.engineer.ID, models.RoleSupport, id); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := db.First(&models.TourAdvanceRequest{}, "id = ?", id).Error; !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("request still present: %v", err)
-	}
-	var events int64
-	if err := db.Model(&models.TourAdvanceEvent{}).Where("tour_advance_request_id = ?", id).Count(&events).Error; err != nil {
-		t.Fatal(err)
-	}
-	if events != 0 {
-		t.Fatalf("events left: %d", events)
-	}
-	var notes int64
-	if err := db.Model(&models.Notification{}).Where("id = ?", noteID).Count(&notes).Error; err != nil {
-		t.Fatal(err)
-	}
-	if notes != 0 {
-		t.Fatalf("notifications left: %d", notes)
-	}
-	if _, err := svc.Get(fx.engineer.ID, models.RoleSupport, id); !errors.Is(err, ErrTourNotFound) {
-		t.Fatalf("get after delete: %v", err)
-	}
-}
-
-func TestTourAdvanceDeleteRemovesPaidRequest(t *testing.T) {
-	db := openTourDB(t)
-	fx := seedTour(t, db)
-	svc := NewTourAdvanceService(db, nil)
-
-	created := mustCreateTour(t, svc, fx)
-	mustApprove(t, svc, fx, created.ID, "1000")
-	if _, err := svc.Disburse(fx.superAdmin.ID, models.RoleSuperAdmin, created.ID, "ORIGINAL", "CASH", ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.Delete(fx.engineer.ID, models.RoleSupport, created.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.First(&models.TourAdvanceRequest{}, "id = ?", created.ID).Error; !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("paid request still present: %v", err)
-	}
-	var disbursements int64
-	if err := db.Model(&models.TourAdvanceDisbursement{}).Where("tour_advance_request_id = ?", created.ID).Count(&disbursements).Error; err != nil || disbursements != 0 {
-		t.Fatalf("disbursements left %d %v", disbursements, err)
-	}
-}
-
 func TestTourAdvanceAdditional(t *testing.T) {
 	db := openTourDB(t)
 	fx := seedTour(t, db)
@@ -609,7 +533,7 @@ func TestDailyAllowanceIsStoredOnceAndSurvivesRateChange(t *testing.T) {
 		t.Fatalf("old tour changed rate=%s allowance=%s requested=%s", reloaded.DailyAllowanceRate, reloaded.DailyAllowance, reloaded.RequestedAmount)
 	}
 
-	if err := svc.Delete(fx.engineer.ID, models.RoleSupport, created.ID); err != nil {
+	if err := db.Model(&models.TourAdvanceRequest{}).Where("id = ?", created.ID).Update("status", models.TourStatusRejected).Error; err != nil {
 		t.Fatal(err)
 	}
 	next, err := svc.Create(fx.engineer.ID, models.RoleSupport, input)
