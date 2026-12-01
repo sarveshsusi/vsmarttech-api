@@ -42,15 +42,25 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Deploy to Lightsail
-        uses: appleboy/ssh-action@v1.2.2
-        with:
-          host: ${{ secrets.HOST }}
-          username: ${{ secrets.USERNAME }}
-          key: ${{ secrets.SSH_KEY }}
-          script: |
-            set -e
+        env:
+          DEPLOY_HOST: ${{ secrets.HOST }}
+          DEPLOY_USER: ${{ secrets.USERNAME }}
+          DEPLOY_KEY: ${{ secrets.SSH_KEY }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/lightsail
+          chmod 600 ~/.ssh/lightsail
+          trap 'rm -f ~/.ssh/lightsail' EXIT
+          ssh -i ~/.ssh/lightsail \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=accept-new \
+            -o ConnectTimeout=30 \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            bash -s <<'EOF'
+          set -e
 
-            echo "===== Starting Deployment ====="
+          echo "===== Starting Deployment ====="
 
             cd ~/app/backend
 
@@ -83,3 +93,4 @@ jobs:
 
             echo "===== Deployment Failed: health check ====="
             exit 1
+          EOF
