@@ -110,14 +110,6 @@ func (s *AuthService) Login(
 	}
 	now := time.Now()
 
-	// 🔒 FORCE PASSWORD RESET AFTER 40 DAYS
-	if user.LastPasswordResetAt != nil {
-		days := now.Sub(*user.LastPasswordResetAt).Hours() / 24
-		if days >= 40 {
-			return nil, ErrPasswordResetRequired
-		}
-	}
-
 	// 🔐 REQUIRE OTP AFTER 20 DAYS
 	requireOTP := false
 
